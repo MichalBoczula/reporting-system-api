@@ -26,3 +26,46 @@ jobs:
           uv venv --python 3.14 "$RUNNER_TEMP/wheel-env"
           uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" dist/*.whl
           "$RUNNER_TEMP/wheel-env/bin/python" -I -c "import reporting_system_api"
+
+  image:
+    needs: python
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build once and smoke-test the image
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build --tag "$IMAGE:$GITHUB_SHA" .
+          docker run --rm "$IMAGE:$GITHUB_SHA" python -I -c "import reporting_system_api; from importlib.metadata import version; print(version('reporting-system-api'))"
+      - name: Publish the tested image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          reference=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
+          [[ "$reference" =~ @sha256:[0-9a-f]{64}$ ]]
+          jq -n --arg image "$reference" --arg commit "$GITHUB_SHA" '{image:$image,commit:$commit}' > image-reference.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: image-reference-${{ github.sha }}
+          path: image-reference.json
+          if-no-files-found: error
+
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.9"
+      - run: uvx --from openapi-spec-validator==0.7.2 openapi-spec-validator contracts/v1/openapi.json

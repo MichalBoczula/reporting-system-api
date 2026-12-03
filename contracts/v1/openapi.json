@@ -1,0 +1,592 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Board Reporting API",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "paths": {
+    "/runs": {
+      "post": {
+        "operationId": "startRun",
+        "security": [
+          {
+            "entra": []
+          }
+        ],
+        "x-required-app-role": "Reports.Generate",
+        "responses": {
+          "202": {
+            "description": "Run accepted. Replaying the same request returns the existing run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                },
+                "example": {
+                  "run_id": "r-001",
+                  "status": "queued",
+                  "reason": null
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "example": "/api/v1/runs/r-001"
+              }
+            }
+          },
+          "409": {
+            "description": "Key already used for different input"
+          },
+          "422": {
+            "description": "Invalid reporting window"
+          },
+          "401": {
+            "description": "Invalid or missing access token"
+          },
+          "403": {
+            "description": "Required role missing"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRun"
+              },
+              "example": {
+                "kind": "half_year",
+                "period": {
+                  "from_month": "2026-01",
+                  "through_month": "2026-06"
+                },
+                "comparison": {
+                  "from_month": "2025-01",
+                  "through_month": "2025-06"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runs/{run_id}": {
+      "parameters": [
+        {
+          "name": "run_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getRun",
+        "security": [
+          {
+            "entra": []
+          }
+        ],
+        "x-required-app-role": "Reports.Generate",
+        "responses": {
+          "200": {
+            "description": "Current run state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                },
+                "example": {
+                  "run_id": "r-001",
+                  "status": "blocked",
+                  "reason": "Missing Sales 2026-06"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Run not found"
+          },
+          "401": {
+            "description": "Invalid or missing access token"
+          },
+          "403": {
+            "description": "Required role missing"
+          }
+        }
+      }
+    },
+    "/runs/{run_id}/resume": {
+      "parameters": [
+        {
+          "name": "run_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "post": {
+        "operationId": "resumeRun",
+        "security": [
+          {
+            "entra": []
+          }
+        ],
+        "x-required-app-role": "Reports.Generate",
+        "responses": {
+          "202": {
+            "description": "Run accepted. Replaying the same request returns the existing run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                },
+                "example": {
+                  "run_id": "r-001",
+                  "status": "queued",
+                  "reason": null
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "example": "/api/v1/runs/r-001"
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown run"
+          },
+          "409": {
+            "description": "Run state or pinned input set changed"
+          },
+          "401": {
+            "description": "Invalid or missing access token"
+          },
+          "403": {
+            "description": "Required role missing"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeRun"
+              },
+              "example": {
+                "expected_manifest": "rev-1",
+                "replacement_manifest": "rev-2"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/editions": {
+      "get": {
+        "operationId": "listEditions",
+        "security": [
+          {
+            "entra": []
+          }
+        ],
+        "x-required-app-role": "Reports.Read",
+        "responses": {
+          "200": {
+            "description": "Published editions ordered by period end and revision descending. With latest=true return one per period type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                },
+                "example": {
+                  "editions": [
+                    {
+                      "edition_id": "e-001",
+                      "name": "Board report H1 2026",
+                      "period_type": "half_year",
+                      "period": {
+                        "from_month": "2026-01",
+                        "through_month": "2026-06"
+                      },
+                      "revision": 1,
+                      "xlsx": {
+                        "name": "H1-2026.xlsx",
+                        "download_path": "/api/v1/editions/e-001/files/xlsx"
+                      },
+                      "pptx": {
+                        "name": "H1-2026.pptx",
+                        "download_path": "/api/v1/editions/e-001/files/pptx"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or missing access token"
+          },
+          "403": {
+            "description": "Required role missing"
+          }
+        },
+        "parameters": [
+          {
+            "name": "latest",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "period_type",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "quarter",
+                "half_year",
+                "annual",
+                "multi_year"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/editions/{edition_id}/files/{format}": {
+      "parameters": [
+        {
+          "name": "edition_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "format",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "enum": [
+              "xlsx",
+              "pptx"
+            ]
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadFile",
+        "security": [
+          {
+            "entra": []
+          }
+        ],
+        "x-required-app-role": "Reports.Read",
+        "responses": {
+          "200": {
+            "description": "Stream the selected file from a published edition",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "example": "attachment; filename=\"H1-2026.xlsx\""
+              }
+            },
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Edition unpublished or unknown"
+          },
+          "401": {
+            "description": "Invalid or missing access token"
+          },
+          "403": {
+            "description": "Required role missing"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "entra": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "StartRun": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "quarter",
+              "half_year",
+              "annual",
+              "multi_year"
+            ]
+          },
+          "period": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from_month": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              },
+              "through_month": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              }
+            },
+            "required": [
+              "from_month",
+              "through_month"
+            ]
+          },
+          "comparison": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from_month": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              },
+              "through_month": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              }
+            },
+            "required": [
+              "from_month",
+              "through_month"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "period",
+          "comparison"
+        ]
+      },
+      "ResumeRun": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expected_manifest": {
+            "type": "string",
+            "minLength": 1
+          },
+          "replacement_manifest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "expected_manifest",
+          "replacement_manifest"
+        ]
+      },
+      "Run": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "validating",
+              "running",
+              "blocked",
+              "failed",
+              "published"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "reason"
+        ]
+      },
+      "Edition": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "edition_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "period_type": {
+            "enum": [
+              "quarter",
+              "half_year",
+              "annual",
+              "multi_year"
+            ]
+          },
+          "period": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from_month": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              },
+              "through_month": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              }
+            },
+            "required": [
+              "from_month",
+              "through_month"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "xlsx": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "download_path": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "name",
+              "download_path"
+            ]
+          },
+          "pptx": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "download_path": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "name",
+              "download_path"
+            ]
+          }
+        },
+        "required": [
+          "edition_id",
+          "name",
+          "period_type",
+          "period",
+          "revision",
+          "xlsx",
+          "pptx"
+        ]
+      },
+      "Catalog": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "editions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Edition"
+            }
+          }
+        },
+        "required": [
+          "editions"
+        ]
+      }
+    }
+  }
+}
