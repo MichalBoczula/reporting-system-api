@@ -12,7 +12,7 @@ from reporting_system_supervisor.manifest import window
 from reporting_system_supervisor.store import Conflict
 
 from .catalog import FORMATS, PREFIX
-from .commands import InvalidInput, Missing
+from .commands import InvalidInput, Missing, correlation_id
 from .runtime import production
 
 Kind = Literal["quarter", "half_year", "annual", "multi_year"]
@@ -59,7 +59,10 @@ Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
 def run_response(result, event):
     data, pin = result
     print(
-        json.dumps({"component": "api", "event": event, "run_id": data["run_id"], "status": data["status"]}), flush=True
+        json.dumps(
+            {"component": "api", "event": event, "run_id": correlation_id(data["run_id"]), "status": data["status"]}
+        ),
+        flush=True,
     )
     return JSONResponse(
         data, 202, headers={"Location": f"{PREFIX}/runs/{quote(data['run_id'], safe='')}", "X-Manifest-Hash": pin}

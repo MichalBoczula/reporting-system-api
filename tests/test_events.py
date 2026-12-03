@@ -13,3 +13,10 @@ def test_accepted_event_excludes_private_record_details(capsys):
         "run_id": record["run_id"],
         "status": "blocked",
     }
+
+
+def test_legacy_run_name_remains_in_response_only(capsys):
+    record = {"run_id": "private workbook", "status": "queued"}
+    reply = run_response((record, "pin"), "resume_accepted")
+    assert json.loads(reply.body)["run_id"] == record["run_id"]
+    assert json.loads(capsys.readouterr().out)["run_id"] == "f7d410f6-8902-5d92-9596-f85acf56a946"
