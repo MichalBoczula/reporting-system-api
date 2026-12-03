@@ -41,6 +41,13 @@
                   "minLength": 1
                 },
                 "example": "/api/v1/runs/r-001"
+              },
+              "X-Manifest-Hash": {
+                "description": "SHA-256 of the normalized, pinned manifest. Supply this value as expected_manifest when resuming the run.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
               }
             }
           },
@@ -125,6 +132,15 @@
                   "reason": "Missing Sales 2026-06"
                 }
               }
+            },
+            "headers": {
+              "X-Manifest-Hash": {
+                "description": "SHA-256 of the normalized, pinned manifest. Supply this value as expected_manifest when resuming the run.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
             }
           },
           "404": {
@@ -181,6 +197,13 @@
                   "minLength": 1
                 },
                 "example": "/api/v1/runs/r-001"
+              },
+              "X-Manifest-Hash": {
+                "description": "SHA-256 of the normalized, pinned manifest. Supply this value as expected_manifest when resuming the run.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
               }
             }
           },
@@ -216,8 +239,8 @@
                 "$ref": "#/components/schemas/ResumeRun"
               },
               "example": {
-                "expected_manifest": "rev-1",
-                "replacement_manifest": "rev-2"
+                "expected_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "replacement_manifest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
               }
             }
           }

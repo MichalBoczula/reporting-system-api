@@ -10,6 +10,17 @@ jobs:
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      RS_MONGO: mongodb://127.0.0.1:27017/?replicaSet=rs0
+      RS_BLOB: "DefaultEndpointsProtocol=http;AccountName=reporting;AccountKey=cmVwb3J0aW5nLWVtdWxhdG9yLXRlc3Qta2V5;BlobEndpoint=http://127.0.0.1:10000/reporting;"
+      RS_REFERENCE_ARCHIVE: .reference/contracts/v1/fixtures/h1-reference.zip
+    services:
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+        env:
+          AZURITE_ACCOUNTS: reporting:cmVwb3J0aW5nLWVtdWxhdG9yLXRlc3Qta2V5
+        ports:
+          - 10000:10000
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -19,7 +30,30 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked ruff format --check .
       - run: uv run --locked ruff check .
-      - run: uv run --locked pytest
+      - name: Start classic MongoDB with transaction support
+        run: |
+          docker run -d --name rs-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+          for i in {1..60}; do
+            if docker exec rs-mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec rs-mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          uv run --locked python -c 'import os; from pymongo import MongoClient; assert MongoClient(os.environ["RS_MONGO"], serverSelectionTimeoutMS=60000).admin.command("ping")["ok"]'
+      - name: Fetch the merged supervisor reference fixture
+        uses: actions/checkout@v4
+        with:
+          repository: MichalBoczula/reporting-system-supervisor
+          ref: be35e71e28789dc16f1e5cfc4c77b8bcfdf78721
+          path: .reference
+          persist-credentials: false
+          sparse-checkout: contracts/v1/fixtures
+      - run: uv run --locked pytest --junitxml="$RUNNER_TEMP/reporting-api.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reporting-api-tests
+          path: ${{ runner.temp }}/reporting-api.xml
+          if-no-files-found: warn
       - run: uv build
       - name: Verify the installed wheel
         run: |
@@ -42,7 +76,19 @@ jobs:
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
           docker build --tag "$IMAGE:$GITHUB_SHA" .
-          docker run --rm "$IMAGE:$GITHUB_SHA" python -I -c "import reporting_system_api; from importlib.metadata import version; print(version('reporting-system-api'))"
+          docker run --rm "$IMAGE:$GITHUB_SHA" python -I -c "from reporting_system_api.app import create_app; assert len(create_app().routes) == 6"
+          docker run -d --name smoke-mongo -p 127.0.0.1:27017:27017 mongo:8.0
+          trap 'docker logs smoke-api || true; docker rm -f smoke-api smoke-mongo >/dev/null' EXIT
+          docker run -d --network host --name smoke-api \
+            -e MONGODB_URI=mongodb://127.0.0.1:27017 -e MONGODB_DATABASE=smoke \
+            -e INPUT_CONTAINER_URL=https://smoke.blob.core.windows.net/input \
+            -e OUTPUT_CONTAINER_URL=https://smoke.blob.core.windows.net/output \
+            -e AZURE_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000001 \
+            -e ENTRA_TENANT_ID=00000000-0000-0000-0000-000000000002 \
+            -e ENTRA_AUDIENCE=00000000-0000-0000-0000-000000000003 \
+            -e JOB_RESOURCE_GROUP=smoke -e JOB_NAME=job -e JOB_CONTAINER=supervisor "$IMAGE:$GITHUB_SHA"
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/ready | jq -e '.ready'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/editions)" = 401
       - name: Publish the tested image to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:

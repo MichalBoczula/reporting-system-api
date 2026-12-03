@@ -4,14 +4,23 @@ build-backend = "hatchling.build"
 
 [project]
 name = "reporting-system-api"
-version = "0.1.0"
+version = "0.2.0"
 description = "Reporting API for runs, published editions and board downloads."
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
-dependencies = []
+dependencies = [
+    "fastapi>=0.120,<1",
+    "uvicorn>=0.34,<1",
+    "PyJWT[crypto]>=2.10.1,<3",
+    "azure-mgmt-appcontainers>=4,<6",
+    "reporting-system-supervisor @ https://github.com/MichalBoczula/reporting-system-supervisor/archive/be35e71e28789dc16f1e5cfc4c77b8bcfdf78721.zip",
+]
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [dependency-groups]
-dev = ["pytest>=9,<10", "ruff>=0.12,<1"]
+dev = ["httpx>=0.27,<1", "pytest>=9,<10", "ruff>=0.12,<1"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/reporting_system_api"]
