@@ -62,8 +62,8 @@ def dispatch_loop(commands, stop):
         try:
             if commands.dispatch_one():
                 continue
-        except Exception:
-            LOG.exception("Cannot claim reporting work")
+        except Exception as exc:
+            LOG.warning("Cannot claim reporting work: %s", type(exc).__name__)
         stop.wait(2)
 
 

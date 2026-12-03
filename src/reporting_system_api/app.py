@@ -1,5 +1,6 @@
 """Reporting API v1. The checked-in OpenAPI contract is shared with the board portal."""
 
+import json
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -55,8 +56,11 @@ Read = Depends(require("Reports.Read"))
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
 
 
-def run_response(result):
+def run_response(result, event):
     data, pin = result
+    print(
+        json.dumps({"component": "api", "event": event, "run_id": data["run_id"], "status": data["status"]}), flush=True
+    )
     return JSONResponse(
         data, 202, headers={"Location": f"{PREFIX}/runs/{quote(data['run_id'], safe='')}", "X-Manifest-Hash": pin}
     )
@@ -89,7 +93,9 @@ def create_app(resources=production):
 
     @app.post(PREFIX + "/runs", status_code=202)
     def start(body: Start, request: Request, actor: Generate, key: Key):
-        return run_response(request.app.state.services[1].admit(actor, key, "start", None, body.model_dump()))
+        return run_response(
+            request.app.state.services[1].admit(actor, key, "start", None, body.model_dump()), "start_accepted"
+        )
 
     @app.get(PREFIX + "/runs/{run_id}", dependencies=[Depends(require("Reports.Generate"))])
     def status(run_id: str, request: Request, response: Response):
@@ -99,7 +105,9 @@ def create_app(resources=production):
 
     @app.post(PREFIX + "/runs/{run_id}/resume", status_code=202)
     def resume(run_id: str, body: Resume, request: Request, actor: Generate, key: Key):
-        return run_response(request.app.state.services[1].admit(actor, key, "resume", run_id, body.model_dump()))
+        return run_response(
+            request.app.state.services[1].admit(actor, key, "resume", run_id, body.model_dump()), "resume_accepted"
+        )
 
     @app.get(PREFIX + "/editions", dependencies=[Read])
     def editions(request: Request, latest: bool = False, period_type: Kind | None = None):
