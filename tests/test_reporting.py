@@ -43,7 +43,7 @@ OPERATOR = "Reports.Generate"
 SPEC = json.loads(Path("contracts/v1/openapi.json").read_text())
 
 
-def headers(role=OPERATOR, key="op1", **overrides):
+def headers(role=OPERATOR, key="op1", signing_key=KEY, **overrides):
     now = int(time.time())
     claims = {
         "tid": TENANT,
@@ -56,7 +56,9 @@ def headers(role=OPERATOR, key="op1", **overrides):
         "oid": "board-user",
         "scp": "access_as_user",
     } | overrides
-    return {"Authorization": "Bearer " + jwt.encode(claims, KEY, algorithm="RS256"), "Idempotency-Key": key}
+    if overrides.get("idtyp") == "app" and "scp" not in overrides:
+        claims.pop("scp")
+    return {"Authorization": "Bearer " + jwt.encode(claims, signing_key, algorithm="RS256"), "Idempotency-Key": key}
 
 
 def validate(name, data):
@@ -246,6 +248,9 @@ def test_roles_and_tokens(env):
             ).status_code
             == 403
         )
+    assert env.api.get(P + "/editions", headers=headers(READER, idtyp="app")).status_code == 200
+    foreign = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    assert env.api.get(P + "/editions", headers=headers(READER, signing_key=foreign)).status_code == 401
     for changes in ({"aud": TENANT}, {"exp": 1}, {"iss": "other"}, {"scp": None}, {"tid": AUD}):
         assert env.api.get(P + "/editions", headers=headers(READER, **changes)).status_code == 401
     assert env.api.get(P + "/editions", headers=headers(READER, scp="other")).status_code == 403
@@ -275,3 +280,19 @@ def test_job_override_preserves_template_and_passes_run_id():
     worker, sidecar = template.containers
     assert worker.command == ["report-supervisor"] and worker.args == ["resume", "run-123"]
     assert worker.env[0].value == "keep" and sidecar.image == "other"
+
+
+def test_resume_cannot_launch_a_run_that_changed_after_admission(env):
+    inputs(env)
+    first = post(env)
+    rid = first.json()["run_id"]
+    env.commands.dispatch_one()
+    env.db.report_runs.update_one({"_id": rid}, {"$set": {"status": "failed"}})
+    body = {"expected_manifest": first.headers["X-Manifest-Hash"], "replacement_manifest": None}
+    path = f"{P}/runs/{rid}/resume"
+    assert env.api.post(path, json=body, headers=headers(key="retry")).status_code == 202
+    env.db.report_runs.update_one({"_id": rid}, {"$set": {"manifest_hash": "changed-outside-api", "status": "failed"}})
+    env.launch.reset_mock()
+    env.commands.dispatch_one()
+    env.launch.assert_not_called()
+    assert env.api.post(path, json=body, headers=headers(key="retry")).status_code == 409

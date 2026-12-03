@@ -152,12 +152,16 @@ class Commands:
                 except Conflict:
                     continue
             raise RuntimeError("Concurrent revision allocation; retry launch")
+        current = self.runs.find_one({"_id": run_id})
+        if current is None:
+            raise Conflict("Run disappeared before dispatch")
         if op["manifest"] is not None:
-            current = self.runs.find_one({"_id": run_id})
-            if current and current["manifest_hash"] == op["manifest_hash"]:
+            if current["manifest_hash"] == op["manifest_hash"]:
                 return current
             return self.store.replace(run_id, op["body"]["expected_manifest"], op["manifest"])
-        return self.runs.find_one({"_id": run_id})
+        if current["manifest_hash"] != op["body"]["expected_manifest"]:
+            raise Conflict("Pinned inputs changed before dispatch")
+        return current
 
     def dispatch_one(self):
         now = datetime.now(UTC)
