@@ -148,8 +148,16 @@ def test_launch_failure_restarts_and_offline_downloads(env):
             == "published"
         )
 
+        raise TimeoutError("Lost acknowledgment after the job published")
+
     restarted = Commands(env.db, Manifests(env.blobs), local_job)
+    assert restarted.dispatch_one()
+    assert env.db.api_commands.find_one()["active"]
+    env.db.api_commands.update_one({}, {"$set": {"due": datetime.now(UTC) - timedelta(seconds=1)}})
+    restarted.launch = Mock(side_effect=AssertionError("Already published"))
     assert restarted.dispatch_one() and not restarted.dispatch_one()
+    restarted.launch.assert_not_called()
+    assert env.db.api_commands.find_one()["active"] is False
     assert env.api.get(reply.headers["Location"], headers=headers()).json()["status"] == "published"
     result = env.api.get(P + "/editions?latest=true", headers=headers(READER))
     validate("Catalog", result.json())

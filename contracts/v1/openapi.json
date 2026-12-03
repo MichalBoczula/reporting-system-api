@@ -239,8 +239,8 @@
                 "$ref": "#/components/schemas/ResumeRun"
               },
               "example": {
-                "expected_manifest": "rev-1",
-                "replacement_manifest": "rev-2"
+                "expected_manifest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "replacement_manifest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
               }
             }
           }

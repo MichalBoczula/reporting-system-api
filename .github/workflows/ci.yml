@@ -47,7 +47,13 @@ jobs:
           path: .reference
           persist-credentials: false
           sparse-checkout: contracts/v1/fixtures
-      - run: uv run --locked pytest
+      - run: uv run --locked pytest --junitxml="$RUNNER_TEMP/reporting-api.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reporting-api-tests
+          path: ${{ runner.temp }}/reporting-api.xml
+          if-no-files-found: warn
       - run: uv build
       - name: Verify the installed wheel
         run: |
@@ -71,7 +77,18 @@ jobs:
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
           docker build --tag "$IMAGE:$GITHUB_SHA" .
           docker run --rm "$IMAGE:$GITHUB_SHA" python -I -c "from reporting_system_api.app import create_app; assert len(create_app().routes) == 6"
-          docker run --rm "$IMAGE:$GITHUB_SHA" uvicorn --version
+          docker run -d --name smoke-mongo -p 127.0.0.1:27017:27017 mongo:8.0
+          trap 'docker logs smoke-api || true; docker rm -f smoke-api smoke-mongo >/dev/null' EXIT
+          docker run -d --network host --name smoke-api \
+            -e MONGODB_URI=mongodb://127.0.0.1:27017 -e MONGODB_DATABASE=smoke \
+            -e INPUT_CONTAINER_URL=https://smoke.blob.core.windows.net/input \
+            -e OUTPUT_CONTAINER_URL=https://smoke.blob.core.windows.net/output \
+            -e AZURE_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000001 \
+            -e ENTRA_TENANT_ID=00000000-0000-0000-0000-000000000002 \
+            -e ENTRA_AUDIENCE=00000000-0000-0000-0000-000000000003 \
+            -e JOB_RESOURCE_GROUP=smoke -e JOB_NAME=job -e JOB_CONTAINER=supervisor "$IMAGE:$GITHUB_SHA"
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/ready | jq -e '.ready'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/editions)" = 401
       - name: Publish the tested image to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:

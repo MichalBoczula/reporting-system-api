@@ -34,8 +34,8 @@ class Commands:
         self.resolve, self.launch = resolve, launch
 
     def status(self, run_id):
-        row = self.runs.find_one({"_id": run_id}, {"status": 1, "reason": 1, "manifest_hash": 1})
         op = self.queue.find_one({"run_id": run_id, "active": True}, {"action": 1, "manifest_hash": 1})
+        row = self.runs.find_one({"_id": run_id}, {"status": 1, "reason": 1, "manifest_hash": 1})
         if row and (not op or row["status"] in ("running", "published")):
             return {"run_id": run_id, "status": row["status"], "reason": row.get("reason")}, row["manifest_hash"]
         if op:
@@ -78,6 +78,8 @@ class Commands:
                     raise Conflict("Run is already queued")
                 raise Missing("Unknown run")
             if row["manifest_hash"] != body["expected_manifest"]:
+                if winner := self.queue.find_one({"_id": op_id}):
+                    return replay(winner)
                 raise Conflict("Pinned inputs have changed")
             if body["replacement_manifest"] is not None:
                 manifest = self.read_manifest(row["manifest"], body["replacement_manifest"])
@@ -108,7 +110,7 @@ class Commands:
                     raise Conflict("Idempotency key already used for a different operation")
                 return already
             if action == "resume":
-                statuses = ["failed", "blocked"] if manifest else ["failed", "running"]
+                statuses = ["failed", "blocked"] if manifest else ["failed", "running", "queued"]
                 query = {
                     "_id": run_id,
                     "manifest_hash": body["expected_manifest"],
@@ -174,10 +176,22 @@ class Commands:
             if run["status"] != "published":
                 self.launch(op["run_id"])
         except Exception as exc:
+            if isinstance(exc, Conflict) and op["action"] == "resume":
+                current = self.runs.find_one({"_id": op["run_id"]}, {"manifest_hash": 1, "status": 1})
+                if (
+                    current is None
+                    or current["status"] == "published"
+                    or current["manifest_hash"] not in (op["body"]["expected_manifest"], op["manifest_hash"])
+                ):
+                    self.queue.update_one(
+                        owner,
+                        {"$set": {"active": False, "conflict": "Run changed before dispatch"}, "$unset": {"token": ""}},
+                    )
+                    return True
             # Store a bounded diagnostic without persisting tokens or upstream response bodies.
             delay = min(60, 2 ** min(6, op["attempts"]))
             self.queue.update_one(
-                owner, {"$set": {"due": now + timedelta(seconds=delay), "last_error": type(exc).__name__}}
+                owner, {"$set": {"due": datetime.now(UTC) + timedelta(seconds=delay), "last_error": type(exc).__name__}}
             )
             LOG.warning(
                 "Report launch pending run=%s attempt=%s error=%s", op["run_id"], op["attempts"], type(exc).__name__
