@@ -1,17 +1,100 @@
 name: CI
-on: pull_request
+on:
+  pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
+
 jobs:
-  resolve:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RS_MONGO: mongodb://127.0.0.1:27017/?replicaSet=rs0
+      RS_BLOB: "DefaultEndpointsProtocol=http;AccountName=reporting;AccountKey=cmVwb3J0aW5nLWVtdWxhdG9yLXRlc3Qta2V5;BlobEndpoint=http://127.0.0.1:10000/reporting;"
+      RS_REFERENCE_ARCHIVE: .reference/contracts/v1/fixtures/h1-reference.zip
+    services:
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+        env:
+          AZURITE_ACCOUNTS: reporting:cmVwb3J0aW5nLWVtdWxhdG9yLXRlc3Qta2V5
+        ports:
+          - 10000:10000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.9"
+      - run: uv python install 3.14
+      - run: uv sync --locked
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked ruff check .
+      - name: Start classic MongoDB with transaction support
+        run: |
+          docker run -d --name rs-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+          for i in {1..60}; do
+            if docker exec rs-mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec rs-mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          uv run --locked python -c 'import os; from pymongo import MongoClient; assert MongoClient(os.environ["RS_MONGO"], serverSelectionTimeoutMS=60000).admin.command("ping")["ok"]'
+      - name: Fetch the merged supervisor reference fixture
+        uses: actions/checkout@v4
+        with:
+          repository: MichalBoczula/reporting-system-supervisor
+          ref: be35e71e28789dc16f1e5cfc4c77b8bcfdf78721
+          path: .reference
+          persist-credentials: false
+          sparse-checkout: contracts/v1/fixtures
+      - run: uv run --locked pytest
+      - run: uv build
+      - name: Verify the installed wheel
+        run: |
+          uv venv --python 3.14 "$RUNNER_TEMP/wheel-env"
+          uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" dist/*.whl
+          "$RUNNER_TEMP/wheel-env/bin/python" -I -c "import reporting_system_api"
+
+  image:
+    needs: python
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build once and smoke-test the image
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build --tag "$IMAGE:$GITHUB_SHA" .
+          docker run --rm "$IMAGE:$GITHUB_SHA" python -I -c "from reporting_system_api.app import create_app; assert len(create_app().routes) == 6"
+          docker run --rm "$IMAGE:$GITHUB_SHA" uvicorn --version
+      - name: Publish the tested image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          reference=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
+          [[ "$reference" =~ @sha256:[0-9a-f]{64}$ ]]
+          jq -n --arg image "$reference" --arg commit "$GITHUB_SHA" '{image:$image,commit:$commit}' > image-reference.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: image-reference-${{ github.sha }}
+          path: image-reference.json
+          if-no-files-found: error
+
+  contract:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.9"
-      - run: uv python install 3.14 && uv lock && uv sync --locked
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dependency-lock
-          path: uv.lock
+      - run: uvx --from openapi-spec-validator==0.7.2 openapi-spec-validator contracts/v1/openapi.json
