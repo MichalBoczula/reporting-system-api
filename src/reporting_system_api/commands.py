@@ -2,7 +2,7 @@
 
 import logging
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
@@ -18,6 +18,14 @@ class Missing(LookupError):
 
 class InvalidInput(ValueError):
     pass
+
+
+def correlation_id(run_id):
+    try:
+        return str(UUID(run_id))
+    except ValueError:
+        # Match the worker's opaque correlation ID for runs created by the original CLI.
+        return str(uuid5(NAMESPACE_URL, "reporting-system/" + run_id))
 
 
 def pending_status(run_id):
@@ -198,7 +206,10 @@ class Commands:
                 owner, {"$set": {"due": datetime.now(UTC) + timedelta(seconds=delay), "last_error": type(exc).__name__}}
             )
             LOG.warning(
-                "Report launch pending run=%s attempt=%s error=%s", op["run_id"], op["attempts"], type(exc).__name__
+                "Report launch pending run=%s attempt=%s error=%s",
+                correlation_id(op["run_id"]),
+                op["attempts"],
+                type(exc).__name__,
             )
         else:
             self.queue.update_one(

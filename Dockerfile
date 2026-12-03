@@ -10,4 +10,4 @@ COPY --from=build /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 USER 65532:65532
 EXPOSE 8080
-CMD ["uvicorn", "reporting_system_api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uvicorn", "reporting_system_api.app:create_app", "--factory", "--no-access-log", "--host", "0.0.0.0", "--port", "8080"]
