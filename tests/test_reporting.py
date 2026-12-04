@@ -95,7 +95,7 @@ def env():
             mongo.drop_database(name)
 
 
-def inputs(env, missing=False):
+def inputs(env, missing=False, legacy=False):
     archive = Path(os.environ["RS_REFERENCE_ARCHIVE"])
     with ZipFile(archive) as z:
         catalog = json.loads(z.read("manifests/complete.json"))
@@ -108,7 +108,11 @@ def inputs(env, missing=False):
         "products": pin(catalog["products"]),
         **{d: [pin(p) for p in catalog["workbooks"] if p.startswith(d.title() + "/")] for d in ("sales", "production")},
     }
-    original = {**spec, "sales": [p for p in spec["sales"] if "2026-06" not in p["blob"]]} if missing else spec
+    hr_archive = archive.parents[2] / "hr/v1/fixtures/h1-hr-reference.zip"
+    if not legacy:
+        with ZipFile(hr_archive) as z:
+            spec.update(schema_version=2, hr=[pin(name) for name in z.namelist()])
+    original = {**spec, "hr": [p for p in spec["hr"] if "2026-06" not in p["blob"]]} if missing else spec
     key = "manifests/half_year/2026-01_2026-06_2025-01_2025-06.json"
     env.blobs.upload_blob(key, json.dumps(original).encode(), overwrite=True)
     fixed = digest(normalize(spec))
@@ -116,7 +120,7 @@ def inputs(env, missing=False):
 
     def read(name, version):
         assert version == "reference-v1"
-        with ZipFile(archive) as z:
+        with ZipFile(hr_archive if name.startswith("HR/") else archive) as z:
             return z.read(name)
 
     return fixed, read
@@ -171,6 +175,7 @@ def test_launch_failure_restarts_and_offline_downloads(env):
         assert response.headers["content-disposition"].startswith("attachment;")
         assert sha256(response.content).hexdigest() == published[ext]["sha256"]
     assert env.launch.call_count == 1
+    assert env.db.report_runs.find_one({"_id": rid})["packages"]["hr-analyst"]["version"] == "0.1.0"
 
 
 def test_blocked_resume_with_corrected_pins(env):
@@ -296,3 +301,22 @@ def test_resume_cannot_launch_a_run_that_changed_after_admission(env):
     env.commands.dispatch_one()
     env.launch.assert_not_called()
     assert env.api.post(path, json=body, headers=headers(key="retry")).status_code == 409
+
+
+def test_new_submissions_require_hr_while_existing_legacy_commands_can_resume(env):
+    legacy_digest, _ = inputs(env, legacy=True)
+    reply = post(env)
+    assert reply.status_code == 422
+    assert env.db.api_commands.count_documents({}) == 0
+    original = Manifests(env.blobs)(REQUEST, None)
+    row = env.commands.store.start("legacy-run", "H1-legacy", 1, original)
+    env.db.report_runs.update_one({"_id": row["_id"]}, {"$set": {"status": "failed"}})
+    fixed, _ = inputs(env)
+    url = P + "/runs/legacy-run/resume"
+    body = {"expected_manifest": legacy_digest, "replacement_manifest": fixed}
+    assert env.api.post(url, json=body, headers=headers(key="upgrade")).status_code == 422
+    assert (
+        env.api.post(url, json={**body, "replacement_manifest": None}, headers=headers(key="resume")).status_code == 202
+    )
+    assert env.commands.dispatch_one()
+    assert env.db.report_runs.find_one({"_id": row["_id"]})["packages"] == row["packages"]

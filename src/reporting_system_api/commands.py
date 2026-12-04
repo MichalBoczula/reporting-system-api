@@ -77,6 +77,8 @@ class Commands:
         if action == "start":
             run_id = str(uuid4())
             manifest = self.read_manifest(body, None)
+            if manifest.get("schema_version") != 2:
+                raise InvalidInput("New runs require a version 2 input manifest with HR submissions")
             if any(manifest[k] != body[k] for k in ("kind", "period", "comparison")):
                 raise InvalidInput("Input manifest belongs to a different reporting window")
         else:
@@ -91,6 +93,8 @@ class Commands:
                 raise Conflict("Pinned inputs have changed")
             if body["replacement_manifest"] is not None:
                 manifest = self.read_manifest(row["manifest"], body["replacement_manifest"])
+                if manifest.get("schema_version") != row["manifest"].get("schema_version"):
+                    raise InvalidInput("Changing manifest version requires a new run")
                 if digest(manifest) != body["replacement_manifest"] or any(
                     manifest[k] != row["manifest"][k] for k in ("period", "comparison", "kind")
                 ):

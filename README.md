@@ -36,3 +36,9 @@ Assign the API identity Blob read access on the two containers and read/start ac
 ## Verification
 
 Run uv sync --locked and uv run --locked pytest from the repository root. CI sets RS_MONGO to a replica set, RS_BLOB to an Azurite connection string and RS_REFERENCE_ARCHIVE to the merged supervisor's H1 workbook ZIP. The integration suite signs local RSA tokens, exercises the HTTP routes, simulates a failed ACA launch, runs the real supervisor with a local inference selector, and checks both downloaded files against the supervisor's published hashes.
+
+## HR reporting manifests
+
+Start requests keep the existing HTTP body and manifest lookup path. The resolved JSON must now have integer schema_version 2 and immutable workbook pins for Sales, Production and HR. Include a closed HR workbook for each month in the reporting or comparison window. The API returns the canonical digest in X-Manifest-Hash.
+
+A correction uses the existing resume endpoint, expected digest and content-addressed replacement manifest. The replacement must keep the original version, kind and windows. Historical runs keep their original four-package pins and existing catalog downloads. To reissue a two-department edition with HR, submit a new run.
