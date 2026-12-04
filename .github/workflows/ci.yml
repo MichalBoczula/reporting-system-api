@@ -12,13 +12,11 @@ jobs:
     timeout-minutes: 15
     env:
       RS_MONGO: mongodb://127.0.0.1:27017/?replicaSet=rs0
-      RS_BLOB: "DefaultEndpointsProtocol=http;AccountName=reporting;AccountKey=cmVwb3J0aW5nLWVtdWxhdG9yLXRlc3Qta2V5;BlobEndpoint=http://127.0.0.1:10000/reporting;"
+      RS_BLOB: "UseDevelopmentStorage=true"
       RS_REFERENCE_ARCHIVE: .reference/contracts/v1/fixtures/h1-reference.zip
     services:
       azurite:
         image: mcr.microsoft.com/azure-storage/azurite:3.35.0
-        env:
-          AZURITE_ACCOUNTS: reporting:cmVwb3J0aW5nLWVtdWxhdG9yLXRlc3Qta2V5
         ports:
           - 10000:10000
     steps:
@@ -43,10 +41,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: MichalBoczula/reporting-system-supervisor
-          ref: be35e71e28789dc16f1e5cfc4c77b8bcfdf78721
+          ref: 55b2b084169bffbc5c93705ae76f64b461062ba2
           path: .reference
           persist-credentials: false
-          sparse-checkout: contracts/v1/fixtures
+          sparse-checkout: contracts
       - run: uv run --locked pytest --junitxml="$RUNNER_TEMP/reporting-api.xml"
       - uses: actions/upload-artifact@v4
         if: always()
